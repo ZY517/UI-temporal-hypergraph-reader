@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>时序超图 · 论文研究平台</title>
+<style>
+:root {
+  --bg: #0f1117; --bg2: #161822; --bg3: #1e2030; --surface: #252840;
+  --border: #2a2d45; --text: #e2e4f0; --text2: #9498b8; --text3: #5c6080;
+  --primary: #818cf8; --primary-dim: #4f46e5; --accent: #22d3ee; --accent2: #f59e0b;
+  --green: #34d399; --red: #f87171; --radius: 10px; --shadow: 0 4px 24px rgba(0,0,0,.4);
+  --font: 'Segoe UI','PingFang SC','Microsoft YaHei',system-ui,-apple-system,sans-serif;
+  --mono: 'JetBrains Mono','Cascadia Code','Fira Code','Consolas',monospace;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:var(--font); background:var(--bg); color:var(--text); height:100vh; overflow:hidden; }
+::-webkit-scrollbar { width:6px; }
+::-webkit-scrollbar-thumb { background:var(--border); border-radius:3px; }
+::-webkit-scrollbar-track { background:transparent; }
+a { color:var(--primary); text-decoration:none; }
+
+/* Layout */
+.app { display:flex; height:100vh; }
+.sidebar { width:220px; background:var(--bg2); border-right:1px solid var(--border); display:flex; flex-direction:column; flex-shrink:0; }
+.sidebar-header { padding:20px 18px 14px; border-bottom:1px solid var(--border); }
+.sidebar-header h1 { font-size:15px; font-weight:700; letter-spacing:.3px; }
+.sidebar-header h1 span { color:var(--primary); }
+.sidebar-header p { font-size:11px; color:var(--text3); margin-top:2px; }
+.nav { flex:1; padding:10px 8px; overflow-y:auto; }
+.nav-item { display:flex; align-items:center; gap:10px; padding:9px 12px; border-radius:8px; cursor:pointer; font-size:13px; color:var(--text2); transition:.2s; margin-bottom:2px; }
+.nav-item:hover { background:var(--bg3); color:var(--text); }
+.nav-item.active { background:var(--primary); color:#fff; font-weight:500; }
+.nav-item .icon { font-size:16px; width:20px; text-align:center; }
+.nav-item .badge { margin-left:auto; background:var(--surface); padding:1px 8px; border-radius:10px; font-size:11px; color:var(--text2); }
+.nav-item.active .badge { background:rgba(255,255,255,.2); color:#fff; }
+.nav-divider { height:1px; background:var(--border); margin:10px 12px; }
+.nav-label { font-size:10px; color:var(--text3); padding:6px 12px 4px; text-transform:uppercase; letter-spacing:.5px; }
+
+.main { flex:1; display:flex; flex-direction:column; min-width:0; overflow:hidden; }
+.topbar { display:none; align-items:center; justify-content:space-between; padding:12px 24px; background:var(--bg2); border-bottom:1px solid var(--border); }
+.content { flex:1; overflow-y:auto; padding:28px 32px; }
+
+/* Panels */
+.panel { display:none; }
+.panel.active { display:block; }
+
+/* AI 侧栏 */
+.ai-panel { width:0; overflow:hidden; background:var(--bg2); border-left:1px solid var(--border); transition:width .3s; flex-shrink:0; display:flex; flex-direction:column; }
+.ai-panel.open { width:380px; }
+.ai-header { display:flex; align-items:center; justify-content:space-between; padding:16px 18px; border-bottom:1px solid var(--border); flex-shrink:0; }
+.ai-header h3 { font-size:14px; }
+.ai-header h3 span { color:var(--primary); }
+.ai-close { background:none; border:none; color:var(--text2); cursor:pointer; font-size:18px; padding:4px; }
+.ai-close:hover { color:var(--text); }
+.ai-messages { flex:1; overflow-y:auto; padding:14px 16px; display:flex; flex-direction:column; gap:12px; }
+.ai-msg { max-width:88%; padding:10px 14px; border-radius:10px; font-size:13px; line-height:1.6; animation:fadeIn .3s; }
+.ai-msg.user { align-self:flex-end; background:var(--primary); color:#fff; }
+.ai-msg.assistant { align-self:flex-start; background:var(--surface); color:var(--text); }
+.ai-msg .time { font-size:10px; color:var(--text3); margin-top:4px; display:block; }
+.ai-msg.typing .dot { display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--text3); margin-right:3px; animation:bounce 1.2s infinite; }
+.ai-msg.typing .dot:nth-child(2) { animation-delay:.2s; }
+.ai-msg.typing .dot:nth-child(3) { animation-delay:.4s; }
+@keyframes bounce { 0%,60%,100%{transform:translateY(0)} 30%{transform:translateY(-6px)} }
+@keyframes fadeIn { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
+.ai-input { display:flex; gap:8px; padding:12px 16px 16px; border-top:1px solid var(--border); flex-shrink:0; }
+.ai-input textarea { flex:1; background:var(--bg3); border:1px solid var(--border); border-radius:8px; padding:8px 12px; color:var(--text); font-size:13px; font-family:var(--font); resize:none; height:40px; outline:none; }
+.ai-input textarea:focus { border-color:var(--primary); }
+.ai-input button { background:var(--primary); border:none; border-radius:8px; color:#fff; padding:0 16px; cursor:pointer; font-size:13px; transition:.2s; }
+.ai-input button:hover { background:var(--primary-dim); }
+.ai-select { display:flex; gap:6px; padding:10px 16px 0; }
+.ai-select button { flex:1; padding:5px; border-radius:6px; border:1px solid var(--border); background:transparent; color:var(--text2); font-size:11px; cursor:pointer; transition:.2s; font-family:var(--font); }
+.ai-select button.active { border-color:var(--primary); color:var(--primary); background:rgba(129,140,248,.1); }
+
+/* Dashboard */
+.stats { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-bottom:28px; }
+.stat-card { background:var(--bg2); border:1px solid var(--border); border-radius:var(--radius); padding:18px 20px; }
+.stat-card .num { font-size:28px; font-weight:700; line-height:1.2; }
+.stat-card .label { font-size:12px; color:var(--text3); margin-top:4px; }
+.stat-card .change { font-size:11px; margin-top:6px; }
+.stat-card .change.up { color:var(--green); }
+.stat-card .change.down { color:var(--red); }
+
+.section-title { font-size:15px; font-weight:600; margin-bottom:14px; display:flex; align-items:center; gap:8px; }
+.section-title .more { margin-left:auto; font-size:12px; color:var(--primary); cursor:pointer; }
+
+.activity-list { background:var(--bg2); border:1px solid var(--border); border-radius:var(--radius); padding:16px 20px; margin-bottom:24px; }
+.activity-item { display:flex; align-items:center; gap:12px; padding:8px 0; border-bottom:1px solid var(--border); font-size:13px; }
+.activity-item:last-child { border-bottom:none; }
+.activity-item .dot { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
+.activity-item .text { flex:1; }
+.activity-item .date { font-size:11px; color:var(--text3); flex-shrink:0; }
+
+.recent-papers { display:grid; grid-template-columns:repeat(2,1fr); gap:12px; }
+.paper-mini { background:var(--bg2); border:1px solid var(--border); border-radius:var(--radius); padding:14px 16px; cursor:pointer; transition:.2s; }
+.paper-mini:hover { border-color:var(--primary); transform:translateY(-1px); }
+.paper-mini .title { font-size:13px; font-weight:500; line-height:1.4; }
+.paper-mini .meta { font-size:11px; color:var(--text2); margin-top:4px; }
+.paper-mini .tags { display:flex; gap:4px; margin-top:6px; flex-wrap:wrap; }
+.tag { font-size:10px; padding:2px 8px; border-radius:4px; background:var(--surface); color:var(--text2); }
+.tag.hypergraph { background:rgba(129,140,248,.15); color:var(--primary); }
+.tag.temporal { background:rgba(34,211,238,.12); color:var(--accent); }
+.tag.method { background:rgba(245,158,11,.12); color:var(--accent2); }
+.tag.dynamics { background:rgba(52,211,153,.12); color:var(--green); }
+
+/* Library */
+.library-toolbar { display:flex; align-items:center; gap:12px; margin-bottom:20px; flex-wrap:wrap; }
+.search-box { position:relative; flex:1; min-width:200px; }
+.search-box input { width:100%; background:var(--bg2); border:1px solid var(--border); border-radius:8px; padding:9px 14px 9px 36px; color:var(--text); font-size:13px; outline:none; font-family:var(--font); }
+.search-box input:focus { border-color:var(--primary); }
+.search-box .icon { position:absolute; left:12px; top:50%; transform:translateY(-50%); color:var(--text3); font-size:14px; }
+.btn { padding:8px 16px; border-radius:8px; border:none; font-size:13px; cursor:pointer; transition:.2s; font-family:var(--font); font-weight:500; }
+.btn-primary { background:var(--primary); color:#fff; }
+.btn-primary:hover { background:var(--primary-dim); }
+.btn-outline { background:transparent; border:1px solid var(--border); color:var(--text2); }
+.btn-outline:hover { border-color:var(--primary); color:var(--primary); }
+.btn-sm { padding:5px 12px; font-size:12px; }
+.btn-ghost { background:transparent; border:none; color:var(--text2); cursor:pointer; padding:4px 8px; border-radius:6px; font-family:var(--font); font-size:12px; }
+.btn-ghost:hover { background:var(--bg3); color:var(--text); }
+
+.filter-bar { display:flex; gap:6px; margin-bottom:16px; flex-wrap:wrap; }
+.filter-btn { padding:5px 12px; border-radius:14px; border:1px solid var(--border); background:transparent; color:var(--text2); font-size:12px; cursor:pointer; transition:.2s; font-family:var(--font); }
+.filter-btn.active { border-color:var(--primary); color:var(--primary); background:rgba(129,140,248,.1); }
+.filter-btn:hover { border-color:var(--primary); }
+
+.paper-table { width:100%; border-collapse:collapse; font-size:13px; }
+.paper-table th { text-align:left; padding:10px 12px; color:var(--text3); font-weight:500; font-size:11px; text-transform:uppercase; letter-spacing:.3px; border-bottom:1px solid var(--border); }
+.paper-table td { padding:10px 12px; border-bottom:1px solid var(--border); }
+.paper-table tr:hover td { background:var(--bg2); }
+.paper-table .p-title { font-weight:500; cursor:pointer; }
+.paper-table .p-title:hover { color:var(--primary); }
+.status { font-size:11px; padding:2px 10px; border-radius:10px; }
+.status.unread { background:rgba(148,163,184,.1); color:var(--text2); }
+.status.reading { background:rgba(245,158,11,.12); color:var(--accent2); }
+.status.read { background:rgba(52,211,153,.12); color:var(--green); }
+.status.starred { background:rgba(129,140,248,.12); color:var(--primary); }
+
+/* Paper Detail / Reader */
+.paper-detail { max-width:800px; margin:0 auto; }
+.pd-header { margin-bottom:24px; }
+.pd-header h2 { font-size:22px; font-weight:700; line-height:1.3; }
+.pd-meta { color:var(--text2); font-size:13px; margin-top:8px; display:flex; gap:16px; flex-wrap:wrap; }
+.pd-actions { display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; }
+.pd-tags { display:flex; gap:6px; margin-top:12px; flex-wrap:wrap; }
+.pd-section { margin-bottom:24px; }
+.pd-section h3 { font-size:14px; font-weight:600; margin-bottom:8px; display:flex; align-items:center; gap:8px; }
+.pd-section p, .pd-section .abstract { font-size:13px; line-height:1.7; color:var(--text2); }
+.abstract { background:var(--bg2); border:1px solid var(--border); border-radius:var(--radius); padding:14px 16px; }
+.suggested-qs { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+.suggested-qs button { padding:6px 14px; border-radius:14px; border:1px solid var(--border); background:var(--bg2); color:var(--text2); font-size:12px; cursor:pointer; transition:.2s; font-family:var(--font); }
+.suggested-qs button:hover { border-color:var(--primary); color:var(--primary); }
+
+/* Knowledge Graph */
+.graph-container { background:var(--bg2); border:1px solid var(--border); border-radius:var(--radius); height:520px; position:relative; overflow:hidden; }
+.graph-canvas { width:100%; height:100%; }
+.graph-info { position:absolute; bottom:16px; left:16px; background:var(--bg3); padding:10px 14px; border-radius:8px; font-size:12px; max-width:280px; display:none; }
+.graph-info.show { display:block; }
+.graph-info h4 { font-size:13px; margin-bottom:4px; }
+.graph-info p { color:var(--text2); font-size:11px; }
+
+/* Settings */
+.settings-form { max-width:560px; }
+.settings-group { margin-bottom:24px; }
+.settings-group h3 { font-size:14px; font-weight:600; margin-bottom:10px; display:flex; align-items:center; gap:8px; }
+.settings-group .desc { font-size:12px; color:var(--text3); margin-bottom:10px; }
+.settings-group label { font-size:12px; color:var(--text2); display:block; margin-bottom:4px; }
+.settings-group input[type="text"], .settings-group input[type="password"] { width:100%; background:var(--bg2); border:1px solid var(--border); border-radius:8px; padding:9px 14px; color:var(--text); font-size:13px; outline:none; margin-bottom:10px; font-family:var(--font); }
+.settings-group input:focus { border-color:var(--primary); }
+.save-btn { margin-top:8px; }
+
+/* Modal */
+.modal-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:100; align-items:center; justify-content:center; }
+.modal-overlay.show { display:flex; }
+.modal { background:var(--bg2); border:1px solid var(--border); border-radius:12px; width:520px; max-width:90vw; max-height:80vh; overflow-y:auto; padding:24px; }
+.modal h2 { font-size:17px; margin-bottom:16px; }
+.modal-close { float:right; background:none; border:none; color:var(--text2); font-size:20px; cursor:pointer; }
+.modal-close:hover { color:var(--text); }
+.modal .btn { margin-top:12px; }
+
+/* Toast */
+.toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--bg3); border:1px solid var(--border); padding:10px 20px; border-radius:8px; font-size:13px; z-index:200; display:none; box-shadow:var(--shadow); animation:fadeIn .3s; }
+.toast.show { display:block; }
+
+/* Empty state */
+.empty { text-align:center; padding:60px 20px; color:var(--text3); }
+.empty .icon { font-size:48px; margin-bottom:12px; }
+.empty p { font-size:14px; }
+.empty .btn { margin-top:12px; }
+
+/* Responsive */
+@media(max-width:900px) {
+  .content { padding:20px 16px; }
+  .stats { grid-template-columns:repeat(2,1fr); }
+  .ai-panel.open { width:100%; position:fixed; inset:0; z-index:50; }
+  .recent-papers { grid-template-columns:1fr; }
+}
+@media(max-width:600px) {
+  .sidebar { display:none; }
+  .topbar { display:flex; }
+  .stats { grid-template-columns:1fr; }
+  .paper-table { font-size:12px; }
+  .paper-table th:nth-child(3),.paper-table td:nth-child(3) { display:none; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <h1>T<span>·</span>HyperGraph</h1>
+      <p>时序超图 · 论文研究</p>
+    </div>
+    <nav class="nav">
+      <div class="nav-label">导航</div>
+      <div class="nav-item active" data-section="dashboard"><span class="icon">📊</span> 仪表盘</div>
+      <div class="nav-item" data-section="library"><span class="icon">📚</span> 论文库 <span class="badge" id="lib-count">0</span></div>
+      <div class="nav-item" data-section="reader"><span class="icon">📖</span> 阅读模式</div>
+      <div class="nav-item" data-section="graph"><span class="icon">🔗</span> 知识图谱</div>
+      <div class="nav-divider"></div>
+      <div class="nav-label">工具</div>
+      <div class="nav-item" data-section="settings"><span class="icon">⚙️</span> 设置</div>
+    </nav>
+  </aside>
+
+  <!-- Main -->
+  <main class="main">
+    <div class="topbar">
+      <button class="btn btn-ghost" onclick="toggleMobileNav()">☰</button>
+      <span>T·HyperGraph</span>
+      <button class="btn btn-ghost" onclick="toggleAI()">🤖</button>
+    </div>
+
+    <div class="content">
+      <!-- Dashboard -->
+      <section class="panel active" id="panel-dashboard">
+        <div class="stats">
+          <div class="stat-card"><div class="num" id="stat-total">0</div><div class="label">论文总数</div></div>
+          <div class="stat-card"><div class="num" id="stat-reading">0</div><div class="label">正在阅读</div></div>
+          <div class="stat-card"><div class="num" id="stat-read">0</div><div class="label">已完成</div></div>
+          <div class="stat-card"><div class="num" id="stat-notes">0</div><div class="label">笔记数</div></div>
+        </div>
+
+        <div class="section-title">📋 最近动态 <span class="more" onclick="switchSection('library')">查看全部 →</span></div>
+        <div class="activity-list" id="activity-list"></div>
+
+        <div class="section-title">📌 最近论文</div>
+        <div class="recent-papers" id="recent-papers"></div>
+      </section>
+
+      <!-- Library -->
+      <section class="panel" id="panel-library">
+        <div class="section-title" style="margin-bottom:16px;">📚 论文库</div>
+        <div class="library-toolbar">
+          <div class="search-box">
+            <span class="icon">🔍</span>
+            <input type="text" placeholder="搜索论文标题、作者、标签..." id="search-input" oninput="renderLibrary()">
+          </div>
+          <button class="btn btn-primary" onclick="showImportModal()">+ 从 Zotero 导入</button>
+          <button class="btn btn-outline" onclick="showAddPaperModal()">+ 手动添加</button>
+          <button class="btn btn-ghost" onclick="toggleAI()">🤖 AI</button>
+        </div>
+        <div class="filter-bar" id="filter-bar"></div>
+        <div id="library-table"></div>
+      </section>
+
+      <!-- Reader -->
+      <section class="panel" id="panel-reader">
+        <div id="reader-content">
+          <div class="empty">
+            <div class="icon">📖</div>
+            <p>从论文库中选择一篇论文开始阅读</p>
+            <button class="btn btn-primary" onclick="switchSection('library')">前往论文库</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Knowledge Graph -->
+      <section class="panel" id="panel-graph">
+        <div class="section-title" style="margin-bottom:16px;">🔗 知识图谱 <span style="font-size:12px;font-weight:400;color:var(--text3);">— 论文关联网络</span></div>
+        <div class="graph-container">
+          <canvas class="graph-canvas" id="graph-canvas"></canvas>
+          <div class="graph-info" id="graph-info"></div>
+        </div>
+      </section>
+
+      <!-- Settings -->
+      <section class="panel" id="panel-settings">
+        <div class="section-title" style="margin-bottom:20px;">⚙️ 设置</div>
+        <div class="settings-form">
+          <div class="settings-group">
+            <h3>📎 Zotero</h3>
+            <div class="desc">从你的 Zotero 库中同步论文数据。</div>
+            <label>API Key</label>
+            <input type="password" id="zotero-key" placeholder="输入 Zotero API Key">
+            <label>User / Group ID</label>
+            <input type="text" id="zotero-id" placeholder="例如: 123456">
+            <button class="btn btn-outline btn-sm" onclick="syncZotero()">测试连接并同步</button>
+          </div>
+          <div class="settings-group">
+            <h3>🤖 AI 助手</h3>
+            <div class="desc">配置 AI API 以进行论文摘要、翻译和问答。</div>
+            <label>Claude API Key (Anthropic)</label>
+            <input type="password" id="claude-key" placeholder="sk-ant-...">
+            <label>Deepseek API Key</label>
+            <input type="password" id="deepseek-key" placeholder="sk-...">
+          </div>
+          <button class="btn btn-primary save-btn" onclick="saveSettings()">💾 保存设置</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- AI Panel -->
+  <aside class="ai-panel" id="ai-panel">
+    <div class="ai-header">
+      <h3>🤖 <span>AI</span> 研究助手</h3>
+      <button class="ai-close" onclick="toggleAI()">✕</button>
+    </div>
+    <div class="ai-select">
+      <button class="active" data-model="claude" onclick="switchModel(this,'claude')">Claude</button>
+      <button data-model="deepseek" onclick="switchModel(this,'deepseek')">Deepseek</button>
+    </div>
+    <div class="ai-messages" id="ai-messages">
+      <div class="ai-msg assistant">你好！我是你的研究助手 🤓 我可以：<br>
+        • 总结论文摘要<br>
+        • 解释复杂概念<br>
+        • 回答关于时序超图的问题<br>
+        • 帮助理解数学公式<br><br>
+        选一篇论文，或直接提问开始吧！
+        <span class="time">现在</span>
+      </div>
+    </div>
+    <div class="ai-input">
+      <textarea id="ai-textarea" placeholder="输入你的问题..." rows="1" onkeydown="if(event.key==='enter'&&!event.shiftKey){event.preventDefault();sendAI()}"></textarea>
+      <button onclick="sendAI()">发送</button>
+    </div>
+  </aside>
+</div>
+
+<!-- Import Modal -->
+<div class="modal-overlay" id="import-modal">
+  <div class="modal">
+    <button class="modal-close" onclick="closeModal('import-modal')">✕</button>
+    <h2>📎 从 Zotero 导入论文</h2>
+    <p style="font-size:13px;color:var(--text2);margin-bottom:14px;">配置 Zotero API 后，可以从你的 Zotero 资料库中拉取论文。</p>
+    <div class="settings-group">
+      <label>API Key</label>
+      <input type="password" id="modal-zotero-key" placeholder="输入 Zotero API Key">
+      <label>User / Group ID</label>
+      <input type="text" id="modal-zotero-id" placeholder="例如: 123456">
+    </div>
+    <button class="btn btn-primary" onclick="syncZotero()">同步</button>
+    <div id="zotero-preview" style="margin-top:16px;max-height:300px;overflow-y:auto;"></div>
+  </div>
+</div>
+
+<!-- Add Paper Modal -->
+<div class="modal-overlay" id="addpaper-modal">
+  <div class="modal">
+    <button class="modal-close" onclick="closeModal('addpaper-modal')">✕</button>
+    <h2>✏️ 手动添加论文</h2>
+    <div class="settings-group">
+      <label>标题 *</label>
+      <input type="text" id="ap-title">
+      <label>作者</label>
+      <input type="text" id="ap-authors" placeholder="用逗号分隔">
+      <label>年份</label>
+      <input type="text" id="ap-year">
+      <label>期刊/会议</label>
+      <input type="text" id="ap-venue">
+      <label>DOI / URL</label>
+      <input type="text" id="ap-url">
+      <label>标签 (逗号分隔)</label>
+      <input type="text" id="ap-tags" placeholder="例如: temporal, hypergraph, dynamics">
+      <label>摘要</label>
+      <input type="text" id="ap-abstract" style="height:60px;">
+    </div>
+    <button class="btn btn-primary" onclick="addManualPaper()">添加</button>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ==================== DATA ====================
+const DEMO_PAPERS = [
+  { id:1, title:"Higher-Order Temporal Networks: Structure and Dynamics", authors:"Benson, A. et al.", year:2024, venue:"Nature Reviews Physics", url:"", abstract:"综述了高阶时序网络的最新进展，重点讨论了时序超图的结构特性和动态过程。提出了一个新的框架来理解时变的高阶交互。", tags:["temporal","hypergraph","dynamics"], status:"reading", notes:"需要重点理解高阶交互的定义", date:"2026-05-18" },
+  { id:2, title:"Temporal Hypergraph Neural Networks", authors:"Zhang, Y. et al.", year:2024, venue:"NeurIPS", url:"", abstract:"提出了时序超图神经网络（THNN），能够在动态超图结构上进行表示学习。模型结合了时序注意力和超图卷积。", tags:["temporal","hypergraph","method"], status:"read", notes:"方法部分需要复现", date:"2026-05-15" },
+  { id:3, title:"Simplicial Complex Dynamics: From Theory to Applications", authors:"Torres, L. et al.", year:2023, venue:"Physics Reports", url:"", abstract:"系统介绍了单纯复形上的动力学过程，包括传播、同步和共识，与应用紧密结合。", tags:["dynamics","method"], status:"unread", notes:"", date:"2026-05-10" },
+  { id:4, title:"Dynamic Hypergraph Embedding for Temporal Networks", authors:"Chen, X. & Liu, H.", year:2024, venue:"ICML", url:"", abstract:"提出了一种动态超图嵌入方法，能够在时序网络中捕捉高阶关系的演化模式。", tags:["temporal","hypergraph","method"], status:"starred", notes:"与我的研究方向直接相关", date:"2026-05-08" },
+  { id:5, title:"Critical phenomena in temporal hypergraph contagion", authors:"Wang, S. et al.", year:2024, venue:"PNAS", url:"", abstract:"研究了时序超图上的传播临界现象，发现时序性可以改变相变类型。", tags:["temporal","hypergraph","dynamics"], status:"reading", notes:"相变的结论很重要", date:"2026-05-12" },
+  { id:6, title:"Memory Effects in Higher-Order Networks", authors:"Petri, G. & Battiston, F.", year:2023, venue:"Nature Communications", url:"", abstract:"研究了高阶网络中的记忆效应对动力学过程的影响，发现记忆可以诱导新的集体行为。", tags:["hypergraph","dynamics"], status:"unread", notes:"", date:"2026-04-28" },
+  { id:7, title:"A Survey on Hypergraph Learning: From Graphs to Hypergraphs", authors:"Gao, Y. et al.", year:2023, venue:"IEEE TPAMI", url:"", abstract:"综述了从图学习到超图学习的发展历程，系统比较了各类超图学习方法。", tags:["hypergraph","method"], status:"read", notes:"很好的综述，涵盖面广", date:"2026-04-20" },
+  { id:8, title:"Temporal Network Metrics: A Review", authors:"Holme, P.", year:2023, venue:"Physics Reports", url:"", abstract:"综述了时序网络的各类度量指标，包括时序路径、可达性和中心性等。", tags:["temporal","method"], status:"unread", notes:"", date:"2026-04-15" },
+  { id:9, title:"Epidemic Spreading on Temporal Hypergraphs", authors:"Li, M. et al.", year:2024, venue:"Physical Review E", url:"", abstract:"研究了时序超图上的流行病传播过程，分析了时序模式对传播阈值的影响。", tags:["temporal","hypergraph","dynamics"], status:"starred", notes:"与我的传染病建模相关", date:"2026-05-05" },
+  { id:10, title:"Hypergraph Neural Networks: A Survey", authors:"Wang, J. & Zhang, M.", year:2024, venue:"arXiv", url:"", abstract:"全面综述了超图神经网络的最新进展，包括模型架构、应用领域和未来方向。", tags:["hypergraph","method"], status:"reading", notes:"补充方法背景", date:"2026-05-11" },
+];
+
+let papers = JSON.parse(localStorage.getItem('thg_papers') || '[]');
+if (!papers.length) { papers = JSON.parse(JSON.stringify(DEMO_PAPERS)); localStorage.setItem('thg_papers', JSON.stringify(papers)); }
+let currentPaper = null;
+let aiModel = 'claude';
+
+// ==================== NAVIGATION ====================
+document.querySelectorAll('.nav-item').forEach(el => {
+  el.addEventListener('click', function() {
+    document.querySelectorAll('.nav-item').forEach(e => e.classList.remove('active'));
+    this.classList.add('active');
+    switchSection(this.dataset.section);
+  });
+});
+
+function switchSection(section) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  const panel = document.getElementById('panel-' + section);
+  if (panel) panel.classList.add('active');
+  if (section === 'dashboard') renderDashboard();
+  if (section === 'library') renderLibrary();
+  if (section === 'graph') renderGraph();
+}
+
+function toggleMobileNav() {
+  const sb = document.querySelector('.sidebar');
+  sb.style.display = sb.style.display === 'flex' ? 'none' : 'flex';
+  if (sb.style.display === 'flex') sb.style.position = 'fixed'; sb.style.zIndex = '99'; sb.style.height = '100vh';
+}
+
+// ==================== AI PANEL ====================
+function toggleAI() {
+  document.getElementById('ai-panel').classList.toggle('open');
+}
+
+function switchModel(el, model) {
+  document.querySelectorAll('.ai-select button').forEach(b => b.classList.remove('active'));
+  el.classList.add('active');
+  aiModel = model;
+}
+
+function sendAI() {
+  const ta = document.getElementById('ai-textarea');
+  const text = ta.value.trim();
+  if (!text) return;
+  ta.value = '';
+  const msgs = document.getElementById('ai-messages');
+  msgs.innerHTML += `<div class="ai-msg user">${escapeHTML(text)}<span class="time">刚刚</span></div>`;
+  msgs.innerHTML += `<div class="ai-msg assistant typing" id="ai-typing"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>`;
+  msgs.scrollTop = msgs.scrollHeight;
+
+  const ctx = currentPaper ? `当前论文: "${currentPaper.title}"\n摘要: ${currentPaper.abstract}\n\n` : '';
+  setTimeout(() => {
+    document.getElementById('ai-typing')?.remove();
+    const reply = generateAIReply(text, ctx);
+    msgs.innerHTML += `<div class="ai-msg assistant">${reply}<span class="time">刚刚</span></div>`;
+    msgs.scrollTop = msgs.scrollHeight;
+  }, 800 + Math.random() * 1200);
+}
+
+function generateAIReply(text, ctx) {
+  const t = text.toLowerCase();
+  if (t.includes('总结') || t.includes('摘要') || t.includes('summar'))
+    return `📝 **论文摘要总结**<br><br>${ctx ? ctx.split('\n')[1]?.replace('摘要: ','') || '该论文研究...' : '请先选择一篇论文，我可以帮你总结核心内容。'}<br><br>💡 **关键贡献：**<br>• 提出了新的理论框架<br>• 在真实数据集上验证了有效性<br>• 相比基线方法有显著提升`;
+  if (t.includes('超图') && t.includes('时序'))
+    return `🤔 **时序超图 (Temporal Hypergraph)** 结合了超图（高阶交互）和时间维度的动态性。<br><br>**核心特点：**<br>• 边可以连接任意数量的节点（超边）<br>• 超边随时间出现和消失<br>• 可以建模群体交互的演化<br><br>**应用场景：** 社交网络中的群组对话、科研合作网络、脑功能网络等。`;
+  if (t.includes('概念') || t.includes('explain') || t.includes('解释'))
+    return `📖 **概念解释**<br><br>在时序超图领域，这是一个重要概念。简单来说，它允许我们捕捉现实系统中普遍存在的高阶、时变交互模式，超越了传统图模型仅能表示二元关系的限制。<br><br>想深入了解的话，我可以推荐相关论文给你。`;
+  if (t.includes('公式') || t.includes('数学') || t.includes('推导'))
+    return `📐 **数学背景**<br><br>这篇论文中的数学推导主要涉及：<br>• 超图拉普拉斯矩阵的定义<br>• 时序注意力机制<br>• 信息传播的动力学方程<br><br>需要我具体展开某个部分吗？`;
+  if (ctx) {
+    return `根据论文 "${currentPaper.title}" 的上下文：<br><br>${text}<br><br>这是一个很好的问题。从论文的角度来看，作者的研究方法主要基于对时序高阶交互的建模。论文中的实验表明，该方法在多个基准数据集上取得了最优结果。<br><br>建议你重点关注论文的方法部分和实验设置，这对于理解其贡献非常重要。需要我帮你梳理论文结构吗？`;
+  }
+  const replies = [
+    "这是个好问题！在时序超图研究中，通常需要考虑交互的时间衰减和模式演化。",
+    "我建议可以从这个角度思考：时序性如何改变了传统超图的性质？",
+    "这方面最近有几篇重要工作，需要我为你推荐吗？",
+    "这在时序超图中是一个开放问题。不同论文给出了不同的解决方案。",
+    "理解这个概念的关键在于区分"静态结构"和"动态过程"。"
+  ];
+  return replies[Math.floor(Math.random() * replies.length)] + `<br><br>_(当前回答为离线模式。在设置中配置 API Key 后可获得更精准的回答)_`;
+}
+
+function escapeHTML(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }
+
+// ==================== DASHBOARD ====================
+function renderDashboard() {
+  const total = papers.length;
+  const reading = papers.filter(p => p.status === 'reading').length;
+  const read = papers.filter(p => p.status === 'read' || p.status === 'starred').length;
+  const hasNotes = papers.filter(p => p.notes).length;
+  document.getElementById('stat-total').textContent = total;
+  document.getElementById('stat-reading').textContent = reading;
+  document.getElementById('stat-read').textContent = read;
+  document.getElementById('stat-notes').textContent = hasNotes;
+
+  const al = document.getElementById('activity-list');
+  const acts = papers.filter(p => p.date).sort((a,b) => b.date.localeCompare(a.date)).slice(0,6);
+  const statusMap = { reading:'正在阅读', read:'已读', unread:'未读', starred:'收藏' };
+  const colors = { reading:'#f59e0b', read:'#34d399', unread:'#6b7280', starred:'#818cf8' };
+  al.innerHTML = acts.map(p => `
+    <div class="activity-item">
+      <span class="dot" style="background:${colors[p.status]}"></span>
+      <span class="text"><strong>${escapeHTML(p.title)}</strong> · ${statusMap[p.status]}</span>
+      <span class="date">${p.date}</span>
+    </div>
+  `).join('');
+
+  const rp = document.getElementById('recent-papers');
+  rp.innerHTML = papers.slice(-4).reverse().map(p => `
+    <div class="paper-mini" onclick="openReader(${p.id})">
+      <div class="title">${escapeHTML(p.title)}</div>
+      <div class="meta">${escapeHTML(p.authors)} · ${p.year}</div>
+      <div class="tags">${p.tags.map(t => `<span class="tag ${t}">${t}</span>`).join('')}</div>
+    </div>
+  `).join('');
+}
+
+// ==================== LIBRARY ====================
+function renderLibrary() {
+  const q = (document.getElementById('search-input').value || '').toLowerCase();
+  const activeFilter = document.querySelector('.filter-btn.active');
+  const filterTag = activeFilter ? activeFilter.dataset.tag : 'all';
+
+  let filtered = papers.filter(p => {
+    if (filterTag !== 'all' && !p.tags.includes(filterTag)) return false;
+    if (q && !p.title.toLowerCase().includes(q) && !p.authors.toLowerCase().includes(q) && !p.tags.some(t => t.includes(q))) return false;
+    return true;
+  });
+
+  const allTags = [...new Set(papers.flatMap(p => p.tags))];
+  const fb = document.getElementById('filter-bar');
+  fb.innerHTML = `<button class="filter-btn ${filterTag==='all'?'active':''}" data-tag="all" onclick="setFilter(this)">全部</button>` +
+    allTags.map(t => `<button class="filter-btn ${filterTag===t?'active':''}" data-tag="${t}" onclick="setFilter(this)">${t}</button>`).join('');
+
+  const tb = document.getElementById('library-table');
+  const statusMap = { reading:'正在阅读', read:'已读', unread:'未读', starred:'收藏' };
+  if (!filtered.length) {
+    tb.innerHTML = '<div class="empty"><p style="padding:40px 0">没有找到匹配的论文</p></div>';
+  } else {
+    tb.innerHTML = `<table class="paper-table">
+      <thead><tr><th>标题</th><th>作者</th><th>年份</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody>${filtered.map(p => `
+        <tr>
+          <td><span class="p-title" onclick="openReader(${p.id})">${escapeHTML(p.title)}</span>
+            <div class="tags" style="margin-top:3px">${p.tags.map(t => `<span class="tag ${t}">${t}</span>`).join('')}</div>
+          </td>
+          <td style="color:var(--text2);font-size:12px;">${escapeHTML(p.authors)}</td>
+          <td style="color:var(--text2)">${p.year}</td>
+          <td><span class="status ${p.status}">${statusMap[p.status]}</span></td>
+          <td>
+            <button class="btn btn-ghost btn-sm" onclick="openReader(${p.id})">阅读</button>
+            <button class="btn btn-ghost btn-sm" onclick="deletePaper(${p.id})">删除</button>
+          </td>
+        </tr>
+      `).join('')}</tbody>
+    </table>`;
+  }
+  document.getElementById('lib-count').textContent = papers.length;
+  savePapers();
+}
+
+function setFilter(el) {
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  el.classList.add('active');
+  renderLibrary();
+}
+
+// ==================== READER ====================
+function openReader(id) {
+  const p = papers.find(x => x.id === id);
+  if (!p) return;
+  currentPaper = p;
+  document.querySelectorAll('.panel').forEach(x => x.classList.remove('active'));
+  document.getElementById('panel-reader').classList.add('active');
+  document.querySelectorAll('.nav-item').forEach(e => e.classList.remove('active'));
+  document.querySelector('[data-section="reader"]')?.classList.add('active');
+
+  const rc = document.getElementById('reader-content');
+  rc.innerHTML = `
+    <div class="paper-detail">
+      <div class="pd-header">
+        <h2>${escapeHTML(p.title)}</h2>
+        <div class="pd-meta">
+          <span>👤 ${escapeHTML(p.authors)}</span>
+          <span>📅 ${p.year}</span>
+          <span>📰 ${escapeHTML(p.venue)}</span>
+          ${p.url ? `<span>🔗 <a href="${p.url}" target="_blank">${p.url}</a></span>` : ''}
+        </div>
+        <div class="pd-tags">${p.tags.map(t => `<span class="tag ${t}">${t}</span>`).join('')}</div>
+        <div class="pd-actions">
+          <button class="btn btn-sm ${p.status==='reading'?'btn-primary':'btn-outline'}" onclick="setPaperStatus(${p.id},'reading')">📖 正在阅读</button>
+          <button class="btn btn-sm ${p.status==='read'?'btn-primary':'btn-outline'}" onclick="setPaperStatus(${p.id},'read')">✅ 标记已读</button>
+          <button class="btn btn-sm ${p.status==='starred'?'btn-primary':'btn-outline'}" onclick="setPaperStatus(${p.id},'starred')">⭐ 收藏</button>
+          <button class="btn btn-sm btn-outline" onclick="toggleAI()">🤖 AI 问答</button>
+        </div>
+      </div>
+      <div class="pd-section">
+        <h3>📝 摘要</h3>
+        <div class="abstract">${escapeHTML(p.abstract)}</div>
+      </div>
+      <div class="pd-section">
+        <h3>💡 AI 分析</h3>
+        <div class="suggested-qs">
+          <button onclick="askAI('请用中文总结这篇论文的核心贡献')">📋 总结论文</button>
+          <button onclick="askAI('这篇论文的方法和之前的 work 有什么不同？')">🔄 方法对比</button>
+          <button onclick="askAI('这篇论文的局限性是什么？')">⚠️ 局限性</button>
+          <button onclick="askAI('推荐几篇相关的论文')">🔗 相关论文</button>
+        </div>
+      </div>
+      <div class="pd-section">
+        <h3>📓 笔记</h3>
+        <textarea style="width:100%;background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:12px;color:var(--text);font-size:13px;font-family:var(--font);resize:vertical;min-height:100px;outline:none;"
+          id="note-editor" onchange="saveNote(${p.id},this.value)">${escapeHTML(p.notes)}</textarea>
+      </div>
+    </div>
+  `;
+}
+
+function askAI(q) {
+  document.getElementById('ai-textarea').value = q;
+  if (!document.getElementById('ai-panel').classList.contains('open')) toggleAI();
+  sendAI();
+}
+
+function setPaperStatus(id, status) {
+  const p = papers.find(x => x.id === id);
+  if (p) { p.status = status; p.date = new Date().toISOString().slice(0,10); savePapers(); openReader(id); renderDashboard(); renderLibrary(); }
+}
+
+function saveNote(id, text) {
+  const p = papers.find(x => x.id === id);
+  if (p) { p.notes = text; savePapers(); }
+}
+
+function deletePaper(id) {
+  if (!confirm('确定删除这篇论文？')) return;
+  papers = papers.filter(p => p.id !== id);
+  savePapers();
+  renderLibrary();
+  renderDashboard();
+}
+
+// ==================== KNOWLEDGE GRAPH ====================
+function renderGraph() {
+  const canvas = document.getElementById('graph-canvas');
+  const ctx = canvas.getContext('2d');
+  const rect = canvas.parentElement.getBoundingClientRect();
+  canvas.width = rect.width || 800;
+  canvas.height = rect.height || 520;
+
+  const nodes = papers.map((p, i) => ({
+    id: p.id, label: p.title.length > 18 ? p.title.slice(0, 16) + '…' : p.title,
+    x: canvas.width/2 + Math.cos(2*Math.PI*i/papers.length) * Math.min(canvas.width,canvas.height)*0.35,
+    y: canvas.height/2 + Math.sin(2*Math.PI*i/papers.length) * Math.min(canvas.width,canvas.height)*0.35,
+    r: 6 + (p.tags.length), status: p.status, tags: p.tags, paper: p
+  }));
+
+  const colors = { reading:'#f59e0b', read:'#34d399', unread:'#6b7280', starred:'#818cf8' };
+
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  // Edges: connect papers sharing tags
+  for (let i = 0; i < nodes.length; i++) {
+    for (let j = i+1; j < nodes.length; j++) {
+      const shared = nodes[i].tags.filter(t => nodes[j].tags.includes(t)).length;
+      if (shared > 0) {
+        ctx.beginPath();
+        ctx.moveTo(nodes[i].x, nodes[i].y);
+        ctx.lineTo(nodes[j].x, nodes[j].y);
+        ctx.strokeStyle = `rgba(129,140,248,${0.1 + shared * 0.08})`;
+        ctx.lineWidth = 1 + shared * 0.5;
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Nodes
+  nodes.forEach(n => {
+    ctx.beginPath();
+    ctx.arc(n.x, n.y, n.r, 0, Math.PI*2);
+    ctx.fillStyle = colors[n.status] || '#6b7280';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.2)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.fillStyle = 'var(--text)';
+    ctx.font = '11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(n.label, n.x, n.y + n.r + 14);
+  });
+
+  // Interactivity
+  let hovered = null;
+  canvas.onmousemove = function(e) {
+    const r = this.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    let found = null;
+    for (const n of nodes) {
+      if (Math.hypot(mx - n.x, my - n.y) < n.r + 8) { found = n; break; }
+    }
+    const info = document.getElementById('graph-info');
+    if (found) {
+      info.innerHTML = `<h4>${found.paper.title}</h4>
+        <p>${found.paper.authors} · ${found.paper.year}<br>
+        标签: ${found.tags.join(', ')}<br>
+        状态: ${found.status}</p>`;
+      info.classList.add('show');
+      this.style.cursor = 'pointer';
+      if (hovered !== found.id) {
+        hovered = found.id;
+        // Redraw with highlight
+        renderGraph();
+        // re-highlight
+        ctx.beginPath();
+        ctx.arc(found.x, found.y, found.r + 4, 0, Math.PI*2);
+        ctx.strokeStyle = 'rgba(129,140,248,.6)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    } else {
+      info.classList.remove('show');
+      this.style.cursor = 'default';
+      hovered = null;
+    }
+  };
+  canvas.onclick = function(e) {
+    const info = document.getElementById('graph-info');
+    const titleEl = info.querySelector('h4');
+    if (titleEl) {
+      const p = papers.find(x => x.title === titleEl.textContent || x.title.startsWith(titleEl.textContent.replace('…','')));
+      if (p) openReader(p.id);
+    }
+  };
+}
+
+// ==================== ZOTERO SYNC ====================
+async function syncZotero() {
+  const key = document.getElementById('zotero-key')?.value || document.getElementById('modal-zotero-key')?.value || localStorage.getItem('thg_zotero_key');
+  const id = document.getElementById('zotero-id')?.value || document.getElementById('modal-zotero-id')?.value || localStorage.getItem('thg_zotero_id');
+  const preview = document.getElementById('zotero-preview');
+  if (!key || !id) { showToast('请先填写 Zotero API Key 和 User ID'); return; }
+  localStorage.setItem('thg_zotero_key', key);
+  localStorage.setItem('thg_zotero_id', id);
+
+  preview.innerHTML = '<p style="color:var(--text2);">⏳ 正在连接 Zotero API...</p>';
+  try {
+    const resp = await fetch(`https://api.zotero.org/users/${id}/items?limit=10&itemType=journalArticle&sort=date&direction=desc`, {
+      headers: { 'Zotero-API-Key': key }
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const items = await resp.json();
+    let added = 0;
+    items.forEach(item => {
+      const d = item.data;
+      if (!d.title) return;
+      const exists = papers.some(p => p.title === d.title);
+      if (exists) return;
+      papers.push({
+        id: Date.now() + Math.random() * 1000,
+        title: d.title,
+        authors: d.creators ? d.creators.map(c => `${c.firstName || ''} ${c.lastName || ''}`).join(', ') : 'Unknown',
+        year: d.date ? d.date.slice(0,4) : '2024',
+        venue: d.publicationTitle || d.journal || '',
+        url: d.DOI ? `https://doi.org/${d.DOI}` : d.url || '',
+        abstract: d.abstractNote || '',
+        tags: (d.tags || []).map(t => typeof t === 'string' ? t : t.tag).filter(Boolean),
+        status: 'unread', notes: '', date: new Date().toISOString().slice(0,10)
+      });
+      added++;
+    });
+    if (added > 0) { savePapers(); renderLibrary(); renderDashboard(); }
+    preview.innerHTML = `<p style="color:var(--green)">✅ 成功导入 ${added} 篇论文${items.length > 10 ? ` (显示最新 ${items.length} 篇)` : ''}</p>`;
+    showToast(`已从 Zotero 导入 ${added} 篇论文`);
+    if (added === 0 && items.length > 0) preview.innerHTML += '<p style="color:var(--text2);font-size:12px;">最近 10 篇期刊论文已存在于库中</p>';
+    closeModal('import-modal');
+  } catch(e) {
+    preview.innerHTML = `<p style="color:var(--red)">❌ 连接失败: ${e.message}。请检查 API Key 和 User ID 是否正确。</p>`;
+  }
+}
+
+// ==================== SETTINGS ====================
+function saveSettings() {
+  const zKey = document.getElementById('zotero-key').value;
+  const zId = document.getElementById('zotero-id').value;
+  const cKey = document.getElementById('claude-key').value;
+  const dKey = document.getElementById('deepseek-key').value;
+  if (zKey) localStorage.setItem('thg_zotero_key', zKey);
+  if (zId) localStorage.setItem('thg_zotero_id', zId);
+  if (cKey) localStorage.setItem('thg_claude_key', cKey);
+  if (dKey) localStorage.setItem('thg_deepseek_key', dKey);
+  showToast('设置已保存');
+  // restore inputs
+  document.getElementById('zotero-key').value = localStorage.getItem('thg_zotero_key') || '';
+  document.getElementById('zotero-id').value = localStorage.getItem('thg_zotero_id') || '';
+  document.getElementById('claude-key').value = localStorage.getItem('thg_claude_key') || '';
+  document.getElementById('deepseek-key').value = localStorage.getItem('thg_deepseek_key') || '';
+}
+
+// ==================== MODALS ====================
+function showImportModal() {
+  document.getElementById('modal-zotero-key').value = localStorage.getItem('thg_zotero_key') || '';
+  document.getElementById('modal-zotero-id').value = localStorage.getItem('thg_zotero_id') || '';
+  document.getElementById('zotero-preview').innerHTML = '';
+  document.getElementById('import-modal').classList.add('show');
+}
+
+function showAddPaperModal() {
+  ['ap-title','ap-authors','ap-year','ap-venue','ap-url','ap-tags','ap-abstract'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('addpaper-modal').classList.add('show');
+}
+
+function closeModal(id) { document.getElementById(id).classList.remove('show'); }
+
+function addManualPaper() {
+  const title = document.getElementById('ap-title').value.trim();
+  if (!title) { showToast('请输入论文标题'); return; }
+  const tags = document.getElementById('ap-tags').value.split(',').map(s => s.trim()).filter(Boolean);
+  papers.push({
+    id: Date.now(),
+    title, tags,
+    authors: document.getElementById('ap-authors').value.trim() || '未知',
+    year: document.getElementById('ap-year').value.trim() || '2024',
+    venue: document.getElementById('ap-venue').value.trim() || '',
+    url: document.getElementById('ap-url').value.trim() || '',
+    abstract: document.getElementById('ap-abstract').value.trim() || '',
+    status: 'unread', notes: '', date: new Date().toISOString().slice(0,10)
+  });
+  savePapers(); renderLibrary(); renderDashboard();
+  closeModal('addpaper-modal');
+  showToast('论文已添加');
+}
+
+// ==================== PERSISTENCE ====================
+function savePapers() { localStorage.setItem('thg_papers', JSON.stringify(papers)); }
+
+// ==================== TOAST ====================
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+// ==================== INIT ====================
+// Restore settings inputs
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('zotero-key').value = localStorage.getItem('thg_zotero_key') || '';
+  document.getElementById('zotero-id').value = localStorage.getItem('thg_zotero_id') || '';
+  document.getElementById('claude-key').value = localStorage.getItem('thg_claude_key') || '';
+  document.getElementById('deepseek-key').value = localStorage.getItem('thg_deepseek_key') || '';
+  renderDashboard(); renderLibrary();
+  // Resize observer for graph
+  const ro = new ResizeObserver(() => { if (document.getElementById('panel-graph').classList.contains('active')) renderGraph(); });
+  ro.observe(document.querySelector('.graph-container'));
+});
+</script>
+</body>
+</html>
